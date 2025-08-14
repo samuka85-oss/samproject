@@ -5,10 +5,11 @@ import SpotifySearch from './SpotifySearch';
 
 const HomePage = ({ user, onLogout }) => {
   const [posts, setPosts] = useState([]);
-  const [newPost, setNewPost] = useState({ content: '', music_mention: '', genre: '' });
+  const [newPost, setNewPost] = useState({ content: '', music_mention: '', genre: '', spotify_track_id: '', spotify_track_uri: '' });
   const [genres, setGenres] = useState([]);
   const [selectedGenre, setSelectedGenre] = useState('');
   const [loading, setLoading] = useState(true);
+  const [showSpotifySearch, setShowSpotifySearch] = useState(false);
   const navigate = useNavigate();
 
   useEffect(() => {
