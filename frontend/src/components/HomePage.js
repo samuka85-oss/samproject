@@ -43,6 +43,15 @@ const HomePage = ({ user, onLogout }) => {
     }
   };
 
+  const handleSpotifyTrackSelect = (track) => {
+    setNewPost({
+      ...newPost,
+      music_mention: `${track.artists} - ${track.name}`,
+      spotify_track_id: track.id,
+      spotify_track_uri: track.uri
+    });
+  };
+
   const handleCreatePost = async (e) => {
     e.preventDefault();
     
@@ -60,13 +69,15 @@ const HomePage = ({ user, onLogout }) => {
           content: newPost.content,
           music_mention: newPost.music_mention || null,
           genre: newPost.genre || null,
+          spotify_track_id: newPost.spotify_track_id || null,
+          spotify_track_uri: newPost.spotify_track_uri || null,
         }),
       });
 
       if (response.ok) {
         const post = await response.json();
         setPosts([post, ...posts]);
-        setNewPost({ content: '', music_mention: '', genre: '' });
+        setNewPost({ content: '', music_mention: '', genre: '', spotify_track_id: '', spotify_track_uri: '' });
       }
     } catch (error) {
       console.error('Error creating post:', error);
