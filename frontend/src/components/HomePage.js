@@ -247,6 +247,8 @@ const HomePage = ({ user, onLogout }) => {
 
           {/* Sidebar */}
           <div className="feed-sidebar">
+            <SpotifyPlayer user={user} />
+            
             <div className="y2k-card genre-filter">
               <h3>filtrar por vibe</h3>
               <div className="genre-list">
@@ -280,6 +282,14 @@ const HomePage = ({ user, onLogout }) => {
             </div>
           </div>
         </div>
+
+        {/* Spotify Search Modal */}
+        {showSpotifySearch && (
+          <SpotifySearch
+            onTrackSelect={handleSpotifyTrackSelect}
+            onClose={() => setShowSpotifySearch(false)}
+          />
+        )}
       </div>
     </div>
   );
