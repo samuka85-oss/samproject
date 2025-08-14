@@ -5,6 +5,7 @@ import HomePage from './components/HomePage';
 import ProfilePage from './components/ProfilePage';
 import LoginPage from './components/LoginPage';
 import RegisterPage from './components/RegisterPage';
+import SpotifyCallback from './components/SpotifyCallback';
 
 function App() {
   const [user, setUser] = useState(null);
