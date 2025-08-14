@@ -1,4 +1,4 @@
-from fastapi import FastAPI, HTTPException, Depends, Body
+from fastapi import FastAPI, HTTPException, Depends, Body, Query
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, EmailStr
 from motor.motor_asyncio import AsyncIOMotorClient
@@ -9,6 +9,8 @@ import os
 import uuid
 from typing import List, Optional
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+import spotipy
+from spotipy.oauth2 import SpotifyOAuth
 
 # Environment variables
 MONGO_URL = os.getenv("MONGO_URL", "mongodb://localhost:27017")
@@ -16,6 +18,11 @@ DB_NAME = os.getenv("DB_NAME", "jamly_space")
 SECRET_KEY = os.getenv("SECRET_KEY", "jamly-secret-key-2025")
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 30
+
+# Spotify credentials
+SPOTIFY_CLIENT_ID = os.getenv("SPOTIFY_CLIENT_ID")
+SPOTIFY_CLIENT_SECRET = os.getenv("SPOTIFY_CLIENT_SECRET")
+REDIRECT_URI = os.getenv("REDIRECT_URI")
 
 # FastAPI app
 app = FastAPI(title="Jamly.space API", version="1.0.0")
@@ -55,6 +62,8 @@ class PostCreate(BaseModel):
     content: str
     music_mention: Optional[str] = None
     genre: Optional[str] = None
+    spotify_track_id: Optional[str] = None
+    spotify_track_uri: Optional[str] = None
 
 class RecadoCreate(BaseModel):
     to_user_id: str
@@ -69,6 +78,7 @@ class User(BaseModel):
     favorite_artists: List[str]
     bio: str
     created_at: datetime
+    spotify_access_token: Optional[str] = None
 
 class Post(BaseModel):
     id: str
@@ -78,6 +88,8 @@ class Post(BaseModel):
     content: str
     music_mention: Optional[str]
     genre: Optional[str]
+    spotify_track_id: Optional[str]
+    spotify_track_uri: Optional[str]
     created_at: datetime
 
 class Recado(BaseModel):
@@ -117,6 +129,14 @@ async def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(s
     except JWTError:
         raise HTTPException(status_code=401, detail="Invalid authentication credentials")
 
+def get_spotify_oauth():
+    return SpotifyOAuth(
+        client_id=SPOTIFY_CLIENT_ID,
+        client_secret=SPOTIFY_CLIENT_SECRET,
+        redirect_uri=REDIRECT_URI,
+        scope="user-read-playback-state user-modify-playback-state user-read-private streaming user-library-read"
+    )
+
 # Routes
 @app.get("/api/health")
 async def health_check():
@@ -142,7 +162,8 @@ async def register(user: UserCreate):
         "favorite_genres": user.favorite_genres,
         "favorite_artists": user.favorite_artists,
         "bio": user.bio,
-        "created_at": datetime.utcnow()
+        "created_at": datetime.utcnow(),
+        "spotify_access_token": None
     }
     
     await db.users.insert_one(user_doc)
@@ -190,6 +211,141 @@ async def get_user_profile(user_id: str):
         raise HTTPException(status_code=404, detail="User not found")
     return User(**user)
 
+# Spotify Authentication Endpoints
+@app.get("/api/spotify/auth/login")
+async def spotify_login():
+    if not SPOTIFY_CLIENT_ID or not SPOTIFY_CLIENT_SECRET:
+        raise HTTPException(status_code=500, detail="Spotify credentials not configured")
+    
+    sp_oauth = get_spotify_oauth()
+    auth_url = sp_oauth.get_authorize_url()
+    return {"auth_url": auth_url}
+
+@app.get("/api/spotify/auth/callback")
+async def spotify_callback(code: str, current_user: str = Depends(get_current_user)):
+    try:
+        sp_oauth = get_spotify_oauth()
+        token_info = sp_oauth.get_access_token(code)
+        
+        # Save Spotify token to user
+        await db.users.update_one(
+            {"username": current_user},
+            {"$set": {"spotify_access_token": token_info["access_token"]}}
+        )
+        
+        return {
+            "access_token": token_info["access_token"],
+            "refresh_token": token_info.get("refresh_token"),
+            "expires_in": token_info.get("expires_in")
+        }
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Failed to get Spotify token: {str(e)}")
+
+@app.post("/api/spotify/auth/refresh")
+async def refresh_spotify_token(refresh_token: str, current_user: str = Depends(get_current_user)):
+    try:
+        sp_oauth = get_spotify_oauth()
+        token_info = sp_oauth.refresh_access_token(refresh_token)
+        
+        # Update user's Spotify token
+        await db.users.update_one(
+            {"username": current_user},
+            {"$set": {"spotify_access_token": token_info["access_token"]}}
+        )
+        
+        return {"access_token": token_info["access_token"]}
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Failed to refresh Spotify token: {str(e)}")
+
+# Spotify API Endpoints
+@app.get("/api/spotify/user/profile")
+async def get_spotify_user_profile(current_user: str = Depends(get_current_user)):
+    user = await db.users.find_one({"username": current_user})
+    if not user or not user.get("spotify_access_token"):
+        raise HTTPException(status_code=401, detail="Spotify not connected")
+    
+    try:
+        sp = spotipy.Spotify(auth=user["spotify_access_token"])
+        profile = sp.me()
+        return {
+            "id": profile["id"],
+            "display_name": profile["display_name"],
+            "product": profile["product"],
+            "is_premium": profile["product"] == "premium",
+            "images": profile.get("images", [])
+        }
+    except Exception as e:
+        raise HTTPException(status_code=401, detail=f"Spotify API error: {str(e)}")
+
+@app.get("/api/spotify/search")
+async def search_spotify_tracks(
+    q: str = Query(..., description="Search query"),
+    limit: int = Query(20, le=50),
+    current_user: str = Depends(get_current_user)
+):
+    user = await db.users.find_one({"username": current_user})
+    if not user or not user.get("spotify_access_token"):
+        raise HTTPException(status_code=401, detail="Spotify not connected")
+    
+    try:
+        sp = spotipy.Spotify(auth=user["spotify_access_token"])
+        results = sp.search(q, limit=limit, type='track')
+        return results
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Spotify search error: {str(e)}")
+
+@app.post("/api/spotify/play")
+async def start_spotify_playback(
+    track_uri: str,
+    position_ms: int = 0,
+    device_id: Optional[str] = None,
+    current_user: str = Depends(get_current_user)
+):
+    user = await db.users.find_one({"username": current_user})
+    if not user or not user.get("spotify_access_token"):
+        raise HTTPException(status_code=401, detail="Spotify not connected")
+    
+    try:
+        sp = spotipy.Spotify(auth=user["spotify_access_token"])
+        sp.start_playback(
+            device_id=device_id,
+            uris=[track_uri],
+            position_ms=position_ms
+        )
+        return {"status": "playing", "position_ms": position_ms}
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Spotify playback error: {str(e)}")
+
+@app.post("/api/spotify/pause")
+async def pause_spotify_playback(
+    device_id: Optional[str] = None,
+    current_user: str = Depends(get_current_user)
+):
+    user = await db.users.find_one({"username": current_user})
+    if not user or not user.get("spotify_access_token"):
+        raise HTTPException(status_code=401, detail="Spotify not connected")
+    
+    try:
+        sp = spotipy.Spotify(auth=user["spotify_access_token"])
+        sp.pause_playback(device_id=device_id)
+        return {"status": "paused"}
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Spotify pause error: {str(e)}")
+
+@app.get("/api/spotify/playback/state")
+async def get_spotify_playback_state(current_user: str = Depends(get_current_user)):
+    user = await db.users.find_one({"username": current_user})
+    if not user or not user.get("spotify_access_token"):
+        raise HTTPException(status_code=401, detail="Spotify not connected")
+    
+    try:
+        sp = spotipy.Spotify(auth=user["spotify_access_token"])
+        state = sp.current_playback()
+        return state
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Spotify state error: {str(e)}")
+
+# Posts with Spotify integration
 @app.post("/api/posts")
 async def create_post(post: PostCreate, current_user: str = Depends(get_current_user)):
     user = await db.users.find_one({"username": current_user})
@@ -205,6 +361,8 @@ async def create_post(post: PostCreate, current_user: str = Depends(get_current_
         "content": post.content,
         "music_mention": post.music_mention,
         "genre": post.genre,
+        "spotify_track_id": post.spotify_track_id,
+        "spotify_track_uri": post.spotify_track_uri,
         "created_at": datetime.utcnow()
     }
     
