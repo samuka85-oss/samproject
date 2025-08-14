@@ -72,6 +72,10 @@ function App() {
             element={user ? <Navigate to="/" /> : <RegisterPage onLogin={login} />} 
           />
           <Route 
+            path="/auth/callback" 
+            element={user ? <SpotifyCallback /> : <Navigate to="/login" />} 
+          />
+          <Route 
             path="/profile/:userId" 
             element={user ? <ProfilePage user={user} onLogout={logout} /> : <Navigate to="/login" />} 
           />
