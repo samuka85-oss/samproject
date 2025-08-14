@@ -140,13 +140,32 @@ const HomePage = ({ user, onLogout }) => {
                 <div className="form-row">
                   <div className="input-group">
                     <label className="input-label">🎧 música que tá tocando</label>
-                    <input
-                      type="text"
-                      className="post-input"
-                      placeholder="artista - música"
-                      value={newPost.music_mention}
-                      onChange={(e) => setNewPost({ ...newPost, music_mention: e.target.value })}
-                    />
+                    <div style={{ display: 'flex', gap: '0.5rem' }}>
+                      <input
+                        type="text"
+                        className="post-input"
+                        placeholder="artista - música"
+                        value={newPost.music_mention}
+                        onChange={(e) => setNewPost({ ...newPost, music_mention: e.target.value })}
+                        style={{ flex: 1 }}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowSpotifySearch(true)}
+                        style={{
+                          background: 'linear-gradient(45deg, #1db954, #1ed760)',
+                          border: 'none',
+                          borderRadius: '8px',
+                          padding: '0.75rem',
+                          color: 'white',
+                          cursor: 'pointer',
+                          fontWeight: '600',
+                          fontSize: '0.8rem'
+                        }}
+                      >
+                        🎵 spotify
+                      </button>
+                    </div>
                   </div>
                   
                   <div className="input-group">
