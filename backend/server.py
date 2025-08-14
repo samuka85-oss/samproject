@@ -88,8 +88,8 @@ class Post(BaseModel):
     content: str
     music_mention: Optional[str]
     genre: Optional[str]
-    spotify_track_id: Optional[str]
-    spotify_track_uri: Optional[str]
+    spotify_track_id: Optional[str] = None
+    spotify_track_uri: Optional[str] = None
     created_at: datetime
 
 class Recado(BaseModel):
